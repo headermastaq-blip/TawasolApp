@@ -16,8 +16,6 @@ jobs:
         run: pip install "flet[all]"
       - name: Prepare Project
         run: |
-          mkdir -p src
-          mv main.py src/main.py
           printf '[project]\nname = "tawasol"\nversion = "1.0.0"\ndependencies = ["flet"]\n' > pyproject.toml
       - name: Build APK
         run: yes | flet build apk
