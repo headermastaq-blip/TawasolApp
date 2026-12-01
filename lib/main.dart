@@ -1,4 +1,4 @@
-import 'lib/firebase_options.dart';
+import 'firebase_options.dart';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
