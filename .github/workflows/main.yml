@@ -1,178 +1,23 @@
-import os
-import flet as ft
-import sqlite3
-from datetime import datetime
-
-def main(page: ft.Page):
-    page.title = "Tawasol Mobile"
-    page.bgcolor = "#0e1621"
-    page.rtl = True
-
-    # تحديد المسار الآمن لحفظ قاعدة البيانات داخل نظام الأندرويد
-    storage_dir = os.getenv("FLET_APP_STORAGE_DATA") or "."
-    os.makedirs(storage_dir, exist_ok=True)
-    db_path = os.path.join(storage_dir, "mobile_chat.db")
-
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    cur = conn.cursor()
-    cur.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, phone TEXT, blocked INTEGER DEFAULT 0)")
-    cur.execute("CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, uid INTEGER, sender TEXT, text TEXT, time TEXT)")
-    cur.execute("SELECT COUNT(*) FROM users")
-    if cur.fetchone() == 0:
-        now = datetime.now().strftime("%H:%M")
-        cur.execute("INSERT INTO users (name, phone) VALUES ('الرسائل المحفوظة', 'حسابك السحابي')")
-        cur.execute("INSERT INTO users (name, phone) VALUES ('علي الديواني', '+964 780 123 4567')")
-        cur.execute("INSERT INTO msgs (uid, sender, text, time) VALUES (2, 'other', 'أهلاً بك! التطبيق يعمل الآن بنجاح على هاتفك 📱', ?)", (now,))
-        conn.commit()
-
-    state = {"uid": None, "name": "", "phone": "", "blocked": 0}
-    contacts_col = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True)
-    messages_col = ft.Column(scroll=ft.ScrollMode.AUTO, expand=True)
-    search_field = ft.TextField(hint_text="بحث...", bgcolor="#242f3d", color="white", border_radius=20, border_color="transparent")
-    msg_field = ft.TextField(hint_text="اكتب رسالة...", bgcolor="#242f3d", color="white", border_radius=20, border_color="transparent", expand=True)
-    header_title = ft.Text("", size=18, weight="bold", color="white")
-    header_sub = ft.Text("", size=12, color="#00bfa5")
-    block_banner = ft.Container(content=ft.Text("🚫 هذا المستخدم محظور", color="#ff8a80", weight="bold"), bgcolor="#2c1618", padding=10, alignment=ft.alignment.center, visible=False)
-    input_row = ft.Row(visible=True)
-
-    def show_home(e=None):
-        page.views.clear()
-        load_contacts()
-        page.views.append(
-            ft.View("/", [
-                ft.AppBar(title=ft.Text("تواصل موبايل", color="white", weight="bold"), bgcolor="#17212b", actions=[
-                    ft.IconButton(ft.Icons.PERSON_ADD, icon_color="#00bfa5", on_click=open_add_dialog)
-                ]),
-                ft.Container(content=search_field, padding=10),
-                contacts_col
-            ], bgcolor="#0e1621")
-        )
-        page.update()
-
-    def load_contacts(e=None):
-        contacts_col.controls.clear()
-        q = f"%{search_field.value or ''}%"
-        cur.execute("SELECT id, name, phone, blocked FROM users WHERE name LIKE ? OR phone LIKE ?", (q, q))
-        for uid, name, phone, blk in cur.fetchall():
-            icon = ft.Icons.BLOCK if blk else ft.Icons.PERSON
-            color = "#e53935" if blk else "#00bfa5"
-            contacts_col.controls.append(
-                ft.ListTile(
-                    leading=ft.CircleAvatar(content=ft.Icon(icon, color="white"), bgcolor=color),
-                    title=ft.Text(name, color="white", weight="bold"),
-                    subtitle=ft.Text("محظور" if blk else phone, color="#7f91a4"),
-                    on_click=lambda e, u=uid, n=name, p=phone, b=blk: open_chat(u, n, p, b)
-                )
-            )
-        page.update()
-
-    search_field.on_change = load_contacts
-
-    def open_chat(uid, name, phone, blk):
-        state.update({"uid": uid, "name": name, "phone": phone, "blocked": blk})
-        header_title.value = name
-        header_sub.value = "محظور" if blk else f"متصل • {phone}"
-        header_sub.color = "#e53935" if blk else "#00bfa5"
-        block_banner.visible = bool(blk)
-        input_row.visible = not bool(blk)
-        load_messages()
-        page.views.append(
-            ft.View("/chat", [
-                ft.AppBar(
-                    leading=ft.IconButton(ft.Icons.ARROW_BACK, icon_color="white", on_click=show_home),
-                    title=ft.Column([header_title, header_sub], spacing=2),
-                    bgcolor="#17212b",
-                    actions=[
-                        ft.PopupMenuButton(icon_color="white", items=[
-                            ft.PopupMenuItem(text="مسح المحادثة", on_click=clear_chat),
-                            ft.PopupMenuItem(text="حظر / إلغاء الحظر", on_click=toggle_block),
-                            ft.PopupMenuItem(text="حذف الرقم نهائياً", on_click=delete_user)
-                        ])
-                    ]
-                ),
-                messages_col,
-                block_banner,
-                ft.Container(content=input_row, bgcolor="#17212b", padding=8)
-            ], bgcolor="#0e1621")
-        )
-        page.update()
-
-    def load_messages():
-        messages_col.controls.clear()
-        cur.execute("SELECT id, sender, text, time FROM msgs WHERE uid=?", (state["uid"],))
-        for mid, snd, txt, tm in cur.fetchall():
-            is_me = (snd == "me")
-            bubble = ft.Container(
-                content=ft.Column([
-                    ft.Text(txt, color="white", size=15),
-                    ft.Row([
-                        ft.Text(f"{tm} {'✓✓' if is_me else ''}", size=10, color="#80cbc4"),
-                        ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_size=14, icon_color="#ff8a80", on_click=lambda e, m=mid: delete_msg(m))
-                    ], alignment=ft.MainAxisAlignment.END, spacing=5)
-                ], spacing=4),
-                bgcolor="#005c4b" if is_me else "#182533",
-                padding=10,
-                border_radius=12,
-                width=260
-            )
-            messages_col.controls.append(
-                ft.Row([bubble], alignment=ft.MainAxisAlignment.START if is_me else ft.MainAxisAlignment.END)
-            )
-        page.update()
-
-    def send_msg(e=None):
-        txt = (msg_field.value or "").strip()
-        if not txt or state["blocked"]:
-            return
-        now = datetime.now().strftime("%H:%M")
-        cur.execute("INSERT INTO msgs (uid, sender, text, time) VALUES (?, 'me', ?, ?)", (state["uid"], txt, now))
-        if state["uid"] != 1:
-            cur.execute("INSERT INTO msgs (uid, sender, text, time) VALUES (?, 'other', ?, ?)", (state["uid"], f"تم استلام: {txt} 👍", now))
-        conn.commit()
-        msg_field.value = ""
-        load_messages()
-
-    msg_field.on_submit = send_msg
-    input_row.controls = [msg_field, ft.IconButton(ft.Icons.SEND, icon_color="#00bfa5", on_click=send_msg)]
-
-    def delete_msg(mid):
-        cur.execute("DELETE FROM msgs WHERE id=?", (mid,))
-        conn.commit()
-        load_messages()
-
-    def clear_chat(e):
-        cur.execute("DELETE FROM msgs WHERE uid=?", (state["uid"],))
-        conn.commit()
-        load_messages()
-
-    def toggle_block(e):
-        state["blocked"] = 0 if state["blocked"] else 1
-        cur.execute("UPDATE users SET blocked=? WHERE id=?", (state["blocked"], state["uid"]))
-        conn.commit()
-        open_chat(state["uid"], state["name"], state["phone"], state["blocked"])
-
-    def delete_user(e):
-        cur.execute("DELETE FROM users WHERE id=?", (state["uid"],))
-        cur.execute("DELETE FROM msgs WHERE uid=?", (state["uid"],))
-        conn.commit()
-        show_home()
-
-    def open_add_dialog(e):
-        n_in = ft.TextField(label="الاسم")
-        p_in = ft.TextField(label="رقم الهاتف")
-        def save_u(ev):
-            if n_in.value and p_in.value:
-                cur.execute("INSERT INTO users (name, phone) VALUES (?, ?)", (n_in.value.strip(), p_in.value.strip()))
-                conn.commit()
-                page.close(dlg)
-                load_contacts()
-        dlg = ft.AlertDialog(
-            title=ft.Text("إضافة رقم جديد"),
-            content=ft.Column([n_in, p_in], tight=True),
-            actions=[ft.TextButton("حفظ", on_click=save_u)]
-        )
-        page.open(dlg)
-
-    show_home()
-
-ft.run(main)
+name: Build APK
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=android --org com.haedr --project-name chat_app .
+      - run: sed -i 's/flutter.minSdkVersion/23/' android/app/build.gradle*
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
