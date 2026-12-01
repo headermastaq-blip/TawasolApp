@@ -12,7 +12,7 @@ final _auth = FirebaseAuth.instance;
 
 const firebaseOptions = FirebaseOptions(
   apiKey: 'AIzaSyBgEV6ZOuf21XTnfJLzE_p4UZH68j6myOc',
-  appId: 'ضع_app_id_هنا',
+   appId: '1:975984018379:android:48d81ced701e8256b1ec4e',
   messagingSenderId: '975984018379',
   projectId: 'haedr-b07bf',
   storageBucket: 'haedr-b07bf.firebasestorage.app',
